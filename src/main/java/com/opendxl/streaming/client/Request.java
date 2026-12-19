@@ -22,6 +22,7 @@ import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Map.Entry;
 
@@ -189,7 +190,7 @@ public class Request implements AutoCloseable {
             statusCode = httpResponse.getStatusLine().getStatusCode();
 
             if (httpResponse.getEntity() != null) {
-                returnValue = EntityUtils.toString(httpResponse.getEntity());
+                returnValue = EntityUtils.toString(httpResponse.getEntity(), StandardCharsets.UTF_8);
             }
 
         } catch (final Throwable e) {

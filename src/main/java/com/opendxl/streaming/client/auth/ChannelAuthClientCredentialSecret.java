@@ -1,6 +1,6 @@
 package com.opendxl.streaming.client.auth;
 
-import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
 
@@ -30,7 +30,7 @@ public class ChannelAuthClientCredentialSecret implements ChannelAuth {
     /**
      * The logger
      */
-    private Logger logger = LogManager.getLogger(ChannelAuthUserPass.class);
+    private Logger logger = LogManager.getLogger(ChannelAuthClientCredentialSecret.class);
 
     private final String base;
     private final String clientId;
@@ -119,7 +119,7 @@ public class ChannelAuthClientCredentialSecret implements ChannelAuth {
             // Ask for the token
             token = getToken(base, clientId, clientSecret, audience, grantType, scope, pathFragment, verifyCertBundle);
             if (logger.isDebugEnabled()) {
-                logger.debug("Got token " + token);
+                logger.debug("Obtained authorization token.");
             }
         }
 
@@ -127,7 +127,7 @@ public class ChannelAuthClientCredentialSecret implements ChannelAuth {
             // Add authorization header with token to request
             httpRequest.addHeader("Authorization", "Bearer " + token);
             if (logger.isDebugEnabled()) {
-                logger.debug("Added Authorization header: Bearer " + token);
+                logger.debug("Added Authorization Bearer header.");
             }
         }
     }
@@ -174,8 +174,8 @@ public class ChannelAuthClientCredentialSecret implements ChannelAuth {
         HttpPost httpPost = new HttpPost(uri + pathFragment);
         httpPost.setHeader("Accept", "application/xml");
         String auth = clientId + ":" + clientSecret;
-        byte[] encodedAuth = Base64.getEncoder().encode(auth.getBytes(Charset.forName("US-ASCII")));
-        String authHeader = "Basic " + new String(encodedAuth);
+        byte[] encodedAuth = Base64.getEncoder().encode(auth.getBytes(StandardCharsets.US_ASCII));
+        String authHeader = "Basic " + new String(encodedAuth, StandardCharsets.US_ASCII);
         httpPost.setHeader(HttpHeaders.AUTHORIZATION, authHeader);
 
         NameValuePair audienceNVP = new BasicNameValuePair("audience", audience);
@@ -198,7 +198,9 @@ public class ChannelAuthClientCredentialSecret implements ChannelAuth {
         String entityString;
         try {
             response = httpConnection.execute(httpPost);
-            entityString = EntityUtils.toString(response.getEntity());
+            entityString = response.getEntity() != null
+                    ? EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8)
+                    : "";
         } catch (final Throwable e) {
             throw new TemporaryError("Unexpected error: " + e.getMessage(), e);
         } finally {
@@ -215,6 +217,9 @@ public class ChannelAuthClientCredentialSecret implements ChannelAuth {
         if (HttpStatusCodes.isSuccess(statusCode)) {
 
             AccessToken authorizationToken = new Gson().fromJson(entityString, AccessToken.class);
+            if (authorizationToken == null) {
+                throw new PermanentError("Token response did not contain a valid access token payload.");
+            }
             return authorizationToken.getAccessToken();
         } else if (statusCode == HttpStatusCodes.UNAUTHORIZED.getCode()
                 || statusCode == HttpStatusCodes.FORBIDDEN.getCode()) {
