@@ -21,7 +21,7 @@ import org.apache.http.util.EntityUtils;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
-import java.nio.charset.Charset;
+import java.nio.charset.StandardCharsets;
 import java.util.Base64;
 
 /**
@@ -123,7 +123,7 @@ public class ChannelAuthUserPass implements ChannelAuth {
             // Ask for the token
             token = login(base, username, password, pathFragment, verifyCertBundle);
             if (logger.isDebugEnabled()) {
-                logger.debug("Got token " + token);
+                logger.debug("Obtained authorization token.");
             }
         }
 
@@ -131,7 +131,7 @@ public class ChannelAuthUserPass implements ChannelAuth {
             // Add authorization header with token to request
             httpRequest.addHeader("Authorization", "Bearer " + token);
             if (logger.isDebugEnabled()) {
-                logger.debug("Added Authorization header: Bearer " + token);
+                logger.debug("Added Authorization Bearer header.");
             }
         }
 
@@ -162,8 +162,8 @@ public class ChannelAuthUserPass implements ChannelAuth {
         HttpGet httpGet = new HttpGet(uri + pathFragment);
         httpGet.setHeader("Accept", "application/xml");
         String auth = username + ":" + password;
-        byte[] encodedAuth = Base64.getEncoder().encode(auth.getBytes(Charset.forName("US-ASCII")));
-        String authHeader = "Basic " + new String(encodedAuth);
+        byte[] encodedAuth = Base64.getEncoder().encode(auth.getBytes(StandardCharsets.US_ASCII));
+        String authHeader = "Basic " + new String(encodedAuth, StandardCharsets.US_ASCII);
         httpGet.setHeader(HttpHeaders.AUTHORIZATION, authHeader);
 
         HttpConnection httpConnection;
@@ -179,7 +179,9 @@ public class ChannelAuthUserPass implements ChannelAuth {
         String entityString;
         try {
             response = httpConnection.execute(httpGet);
-            entityString = EntityUtils.toString(response.getEntity());
+            entityString = response.getEntity() != null
+                    ? EntityUtils.toString(response.getEntity(), StandardCharsets.UTF_8)
+                    : "";
         } catch (final Throwable e) {
             throw new TemporaryError("Unexpected error: " + e.getMessage(), e);
         } finally {
@@ -196,6 +198,9 @@ public class ChannelAuthUserPass implements ChannelAuth {
         if (HttpStatusCodes.isSuccess(statusCode)) {
 
             AuthorizationToken authorizationToken = new Gson().fromJson(entityString, AuthorizationToken.class);
+            if (authorizationToken == null) {
+                throw new PermanentError("Login response did not contain a valid authorization token payload.");
+            }
             return authorizationToken.getAuthorizationToken();
 
         } else if (statusCode == HttpStatusCodes.UNAUTHORIZED.getCode()

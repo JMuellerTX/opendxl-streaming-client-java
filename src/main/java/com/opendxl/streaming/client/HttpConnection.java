@@ -39,6 +39,7 @@ import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.security.KeyManagementException;
 import java.security.KeyStore;
 import java.security.KeyStoreException;
@@ -197,7 +198,7 @@ public class HttpConnection implements AutoCloseable {
                         }
 
                         public X509Certificate[] getAcceptedIssuers() {
-                            return null;
+                            return new X509Certificate[0];
                         }
                     }
             };
@@ -268,7 +269,8 @@ public class HttpConnection implements AutoCloseable {
             }
         } else {
 
-            chain = certFactory.generateCertificates(new ByteArrayInputStream(caChainPems.getBytes()));
+            chain = certFactory.generateCertificates(
+                    new ByteArrayInputStream(caChainPems.getBytes(StandardCharsets.UTF_8)));
 
         }
 

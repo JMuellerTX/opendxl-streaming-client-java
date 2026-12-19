@@ -19,7 +19,7 @@ public class ChannelAuthToken implements ChannelAuth {
     /**
      * The logger
      */
-    private Logger logger = LogManager.getLogger(ChannelAuthUserPass.class);
+    private Logger logger = LogManager.getLogger(ChannelAuthToken.class);
 
     private String token;
 
@@ -42,7 +42,7 @@ public class ChannelAuthToken implements ChannelAuth {
         if (token != null) {
             httpRequest.addHeader("Authorization", "Bearer " + token);
             if (logger.isDebugEnabled()) {
-                logger.debug("Added Authorization header: Bearer " + token);
+                logger.debug("Added Authorization Bearer header.");
             }
         }
 
