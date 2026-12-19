@@ -23,6 +23,7 @@ import com.google.gson.JsonSyntaxException;
 import org.apache.logging.log4j.LogManager;
 import org.apache.logging.log4j.Logger;
 
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -403,7 +404,7 @@ public class Channel implements Consumer, Producer, AutoCloseable {
             // Add consumerGroup value and config properties to request payload
             ConsumerConfig consumerConfig = new ConsumerConfig(consumerGroup, configs);
             Gson gson = new Gson();
-            byte[] body = gson.toJson(consumerConfig).getBytes();
+            byte[] body = gson.toJson(consumerConfig).getBytes(StandardCharsets.UTF_8);
 
             try {
                 final StringBuilder api = new StringBuilder(consumerPathPrefix)
@@ -415,6 +416,10 @@ public class Channel implements Consumer, Producer, AutoCloseable {
 
                 if (responseEntityString != null) {
                     ConsumerId consumer = gson.fromJson(responseEntityString, ConsumerId.class);
+                    if (consumer == null) {
+                        throw new TemporaryError("Create consumer response body was empty or invalid.",
+                                null, "create");
+                    }
                     consumerId = consumer.getConsumerInstanceId();
                     if (logger.isDebugEnabled()) {
                         logger.debug("Created " + logConsumerId());
@@ -486,10 +491,10 @@ public class Channel implements Consumer, Producer, AutoCloseable {
             byte[] body = null;
             if (null == filter || filter.isEmpty()) {
                 Topics topicsToBeSubscribed = new Topics(topics);
-                body = gson.toJson(topicsToBeSubscribed).getBytes();
+                body = gson.toJson(topicsToBeSubscribed).getBytes(StandardCharsets.UTF_8);
             } else {
                 SubscribePayload payload = new SubscribePayload(topics, filter, payloadLookupForFilter);
-                body = gson.toJson(payload).getBytes();
+                body = gson.toJson(payload).getBytes(StandardCharsets.UTF_8);
             }
 
             StringBuilder api = new StringBuilder(consumerPathPrefix)
@@ -1006,12 +1011,16 @@ public class Channel implements Consumer, Producer, AutoCloseable {
         if (destroying.compareAndSet(false, true)) {
             try {
                 if (active) {
-
-                    stop();
-                    delete();
-                    request.close();
-
-                    active = false;
+                    try {
+                        stop();
+                        delete();
+                    } finally {
+                        try {
+                            request.close();
+                        } finally {
+                            active = false;
+                        }
+                    }
                     if (logger.isDebugEnabled()) {
                         logger.debug("Channel was destroyed.");
                     }
@@ -1182,7 +1191,8 @@ public class Channel implements Consumer, Producer, AutoCloseable {
                 api.append("?multi_tenant=false");
             }
 
-            request.post(api.toString(), jsonProducerRecords.getBytes(), PRODUCE_RECORDS_ERROR_MAP);
+            request.post(api.toString(), jsonProducerRecords.getBytes(StandardCharsets.UTF_8),
+                    PRODUCE_RECORDS_ERROR_MAP);
             if (logger.isDebugEnabled()) {
                 logger.debug("produced records.");
             }
@@ -1285,7 +1295,7 @@ public class Channel implements Consumer, Producer, AutoCloseable {
             throw new PermanentError(error);
         } else {
             UpdateFilterRequest payload = new UpdateFilterRequest(filter);
-            body = gson.toJson(payload).getBytes();
+            body = gson.toJson(payload).getBytes(StandardCharsets.UTF_8);
         }
         StringBuilder api = new StringBuilder(consumerPathPrefix)
                 .append("/consumers/")
@@ -1308,15 +1318,19 @@ public class Channel implements Consumer, Producer, AutoCloseable {
     public String callConsumerGroupDescribe(final String consumerGroupName)
             throws PermanentError, TemporaryError {
         acquireAndEnsureChannelIsActive();
-        String response = null;
-        if (consumerGroupName == null || consumerGroupName.isEmpty()) {
-            String error = "No value specified for 'consumerGroup' during channel init";
-            logger.error(error);
-            throw new PermanentError(error);
+        try {
+            String response = null;
+            if (consumerGroupName == null || consumerGroupName.isEmpty()) {
+                String error = "No value specified for 'consumerGroup' during channel init";
+                logger.error(error);
+                throw new PermanentError(error);
+            }
+            response = consumeLoopToDescribeConsumerGroup(consumerGroupName);
+            logger.info("Final response {}", response);
+            return response;
+        } finally {
+            release();
         }
-        response = consumeLoopToDescribeConsumerGroup(consumerGroupName);
-        logger.info("Final response {}", response);
-        return response;
     }
 
     private String consumeLoopToDescribeConsumerGroup(final String consumerGroup)
@@ -1341,31 +1355,35 @@ public class Channel implements Consumer, Producer, AutoCloseable {
      */
     public String callConsumerLagApi(final String consumerGroup) throws ConsumerError, PermanentError, TemporaryError {
         acquireAndEnsureChannelIsActive();
-        String consumerGroupResponse = null;
-        StringBuilder api = new StringBuilder()
-                .append("/v1/consumers/consumergroup/topic-wise-lag/")
-                .append(consumerGroup);
         try {
-            logger.debug("Request url :", api.toString());
-            consumerGroupResponse = request.get(api.toString(), CREATE_ERROR_MAP);
-            logger.error("consumerGroupResponse {}", consumerGroupResponse);
-            if (logger.isDebugEnabled()) {
-                logger.debug("consumer group call with callConsumerLagApi" + api.toString());
+            String consumerGroupResponse = null;
+            StringBuilder api = new StringBuilder()
+                    .append("/v1/consumers/consumergroup/topic-wise-lag/")
+                    .append(consumerGroup);
+            try {
+                logger.debug("Request url :", api.toString());
+                consumerGroupResponse = request.get(api.toString(), CREATE_ERROR_MAP);
+                logger.error("consumerGroupResponse {}", consumerGroupResponse);
+                if (logger.isDebugEnabled()) {
+                    logger.debug("consumer group call with callConsumerLagApi" + api.toString());
+                }
+            } catch (final ConsumerError error) {
+                error.setApi("consumerGroupLag");
+                logger.error("Failed to fetch the lag for consumer group " + consumerGroup, error);
+                throw error;
+            } catch (final PermanentError error) {
+                error.setApi("consumerGroupLag");
+                logger.error("Failed to fetch the lag for consumer group " + consumerGroup, error);
+                throw error;
+            } catch (final TemporaryError error) {
+                error.setApi("consumerGroupLag");
+                logger.error("Failed to fetch the lag for consumer group " + consumerGroup, error);
+                throw error;
             }
-        } catch (final ConsumerError error) {
-            error.setApi("consumerGroupLag");
-            logger.error("Failed to fetch the lag for consumer group " + consumerGroup, error);
-            throw error;
-        } catch (final PermanentError error) {
-            error.setApi("consumerGroupLag");
-            logger.error("Failed to fetch the lag for consumer group " + consumerGroup, error);
-            throw error;
-        } catch (final TemporaryError error) {
-            error.setApi("consumerGroupLag");
-            logger.error("Failed to fetch the lag for consumer group " + consumerGroup, error);
-            throw error;
+            return consumerGroupResponse;
+        } finally {
+            release();
         }
-        return consumerGroupResponse;
     }
 
 
